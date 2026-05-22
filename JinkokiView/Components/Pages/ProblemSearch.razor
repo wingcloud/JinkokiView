@@ -1,0 +1,884 @@
+﻿@page "/problem-search"
+@rendermode InteractiveServer
+@using System.Text.Encodings.Web
+@using System.Text.RegularExpressions
+@using JinkokiView.Services
+@inject ProblemSearchService SearchService
+@inject IJSRuntime JS
+@inject NavigationManager NavigationManager
+
+<PageTitle>Problems 検索</PageTitle>
+
+<h1>Problems 検索</h1>
+
+<div class="search-area">
+    <input class="search-input"
+           placeholder="NormalizedContent を検索"
+           @bind="Query"
+           @bind:event="oninput"
+           @onkeydown="OnKeyDown" />
+
+    <button class="search-button"
+            @onclick="SearchAsync"
+            disabled="@IsSearching">
+        @(IsSearching ? "検索中..." : "検索")
+    </button>
+</div>
+
+@if (BookId.HasValue)
+{
+    <div class="filter-message">
+        BookID: @BookId.Value で絞り込み中です。
+        <button class="small-button"
+                type="button"
+                @onclick="ClearBookFilterAsync"
+                disabled="@IsSearching">
+            絞り込み解除
+        </button>
+    </div>
+}
+
+@if (!string.IsNullOrWhiteSpace(ErrorMessage))
+{
+    <div class="error-message">
+        @ErrorMessage
+    </div>
+}
+
+@if (Records.Count == 0 && HasSearched && string.IsNullOrWhiteSpace(ErrorMessage))
+{
+    <p>該当するレコードはありません。</p>
+}
+else if (Records.Count > 0)
+{
+    <div class="view-mode-tabs">
+        <button class="view-mode-tab @(CurrentViewMode == ViewMode.SearchResults ? "active" : null)"
+                type="button"
+                @onclick="() => CurrentViewMode = ViewMode.SearchResults">
+            検索・絞り込み
+        </button>
+
+        <button class="view-mode-tab @(CurrentViewMode == ViewMode.SimilarResults ? "active" : null)"
+                type="button"
+                @onclick="() => CurrentViewMode = ViewMode.SimilarResults"
+                disabled="@(!HasSearchedSimilar)">
+            類似レコード
+        </button>
+    </div>
+
+    <div class="work-layout">
+        <section class="results-column">
+    @if (CurrentViewMode == ViewMode.SearchResults)
+    {
+        <h2>検索結果</h2>
+
+        <p>@Records.Count 件表示しています。</p>
+
+        <div class="table-wrapper">
+            <table class="problem-table">
+                <thead>
+                <tr>
+                    <th>操作</th>
+                    <th>ProblemID</th>
+                    <th>BookTitle</th>
+                    <th>ImageNum</th>
+                    <th>Kind</th>
+                    <th>Content</th>
+                </tr>
+                </thead>
+                <tbody>
+                @foreach (var record in Records)
+                {
+                    <tr class="@(SelectedProblemId == record.ProblemId ? "selected-row" : null)">
+                        <td>
+                            <button class="small-button"
+                                    @onclick="() => SearchSimilarAsync(record)"
+                                    disabled="@IsSearchingSimilar">
+                                類似検索
+                            </button>
+                            <br/>
+                            <button class="small-button"
+                                    @onclick="() => SearchNeighborhoodAsync(record)"
+                                    disabled="@IsSearchingSimilar">
+                                周辺検索
+                            </button>
+                            <br/>
+                            <button class="small-button"
+                                    @onclick="() => ShowImage1(record)"
+                                    disabled="@IsSearchingSimilar">
+                                画像表示1
+                            </button>
+                            <br/>
+                            <button class="small-button"
+                                    @onclick="() => ShowImage2(record)"
+                                    disabled="@IsSearchingSimilar">
+                                画像表示2
+                            </button>
+                        </td>
+                        <td>@record.ProblemId</td>
+                        <td>@record.BookTitle</td>
+                        <td>@record.ImageNum</td>
+                        <td>@record.Kind</td>
+                        <td class="content-cell">@record.Content</td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    }
+    else
+    {
+        @if (SelectedRecord is not null)
+        {
+            <h2>類似検索の基準レコード</h2>
+
+            <div class="table-wrapper">
+                <table class="problem-table">
+                    <thead>
+                    <tr>
+                        <th>操作</th>
+                        <th>Similarity</th>
+                        <th>ProblemID</th>
+                        <th>BookTitle</th>
+                        <th>ImageNum</th>
+                        <th>Kind</th>
+                        <th>Content</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>
+                                <button class="small-button"
+                                        @onclick="() => SearchSimilarAsync(SelectedRecord)"
+                                        disabled="@IsSearchingSimilar">
+                                    類似検索
+                                </button>
+                                <br/>
+                                <button class="small-button"
+                                        @onclick="() => SearchNeighborhoodAsync(SelectedRecord)"
+                                        disabled="@IsSearchingSimilar">
+                                    周辺検索
+                                </button>
+                                <br/>
+                                <button class="small-button"
+                                        @onclick="() => ShowImage1(SelectedRecord)"
+                                        disabled="@IsSearchingSimilar">
+                                    画像表示1
+                                </button>
+                                <br/>
+                                <button class="small-button"
+                                        @onclick="() => ShowImage2(SelectedRecord)"
+                                        disabled="@IsSearchingSimilar">
+                                    画像表示2
+                                </button>
+                            </td>
+                            <td>@SelectedRecord.Similarity?.ToString("0.000")</td>
+                            <td>@SelectedRecord.ProblemId</td>
+                            <td>@SelectedRecord.BookTitle</td>
+                            <td>@SelectedRecord.ImageNum</td>
+                            <td>@SelectedRecord.Kind</td>
+                            <td class="content-cell">@SelectedRecord.Content</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <!-- 
+            <div class="selected-record">
+                <div><strong>ProblemID:</strong> @SelectedRecord.ProblemId</div>
+                <div><strong>BookTitle:</strong> @SelectedRecord.BookTitle</div>
+                <div><strong>ImageNum:</strong> @SelectedRecord.ImageNum</div>
+                <div><strong>Kind:</strong> @SelectedRecord.Kind</div>
+                <div><strong>Content:</strong> @SelectedRecord.Content</div>
+            </div>
+            -->
+        }
+
+        @if (IsSearchingSimilar)
+        {
+            <p>類似レコードを検索中...</p>
+        }
+        else if (SimilarRecords.Count == 0 && HasSearchedSimilar && string.IsNullOrWhiteSpace(ErrorMessage))
+        {
+            <p>類似レコードはありません。</p>
+        }
+        else if (SimilarRecords.Count > 0)
+        {
+            <h2>類似レコード</h2>
+
+            <p>@SimilarRecords.Count 件表示しています。</p>
+
+            <div class="table-wrapper">
+                <table class="problem-table">
+                    <thead>
+                    <tr>
+                        <th>操作</th>
+                        <th>Similarity</th>
+                        <th>ProblemID</th>
+                        <th>BookTitle</th>
+                        <th>ImageNum</th>
+                        <th>Kind</th>
+                        <th>Content</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    @foreach (var record in SimilarRecords)
+                    {
+                        <tr>
+                            <td>
+                                <button class="small-button"
+                                        @onclick="() => SearchSimilarAsync(record)"
+                                        disabled="@IsSearchingSimilar">
+                                    類似検索
+                                </button>
+                                <br/>
+                                <button class="small-button"
+                                        @onclick="() => SearchNeighborhoodAsync(record)"
+                                        disabled="@IsSearchingSimilar">
+                                    周辺検索
+                                </button>
+                                <br/>
+                                <button class="small-button"
+                                        @onclick="() => ShowImage1(record)"
+                                        disabled="@IsSearchingSimilar">
+                                    画像表示1
+                                </button>
+                                <br/>
+                                <button class="small-button"
+                                        @onclick="() => ShowImage2(record)"
+                                        disabled="@IsSearchingSimilar">
+                                    画像表示2
+                                </button>
+                            </td>
+                            <td>@record.Similarity?.ToString("0.000")</td>
+                            <td>@record.ProblemId</td>
+                            <td>@record.BookTitle</td>
+                            <td>@record.ImageNum</td>
+                            <td>@record.Kind</td>
+                            <td class="content-cell highlighted-content">@RenderHighlightedSimilarContent(record)</td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        }
+        else if (NeighborhoodRecords.Count > 0)
+        {
+            <h2>周辺レコード</h2>
+
+            <p>@NeighborhoodRecords.Count 件表示しています。</p>
+
+            <div class="table-wrapper">
+                <table class="problem-table">
+                    <thead>
+                    <tr>
+                        <th>操作</th>
+                        <th>Similarity</th>
+                        <th>ProblemID</th>
+                        <th>BookTitle</th>
+                        <th>ImageNum</th>
+                        <th>Kind</th>
+                        <th>Content</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    @foreach (var record in NeighborhoodRecords)
+                    {
+                        <tr>
+                            <td>
+                                <button class="small-button"
+                                        @onclick="() => SearchSimilarAsync(record)"
+                                        disabled="@IsSearchingSimilar">
+                                    類似検索
+                                </button>
+                                <br/>
+                                <button class="small-button"
+                                        @onclick="() => SearchNeighborhoodAsync(record)"
+                                        disabled="@IsSearchingSimilar">
+                                    周辺検索
+                                </button>
+                                <br/>
+                                <button class="small-button"
+                                        @onclick="() => ShowImage1(record)"
+                                        disabled="@IsSearchingSimilar">
+                                    画像表示1
+                                </button>
+                                <br/>
+                                <button class="small-button"
+                                        @onclick="() => ShowImage2(record)"
+                                        disabled="@IsSearchingSimilar">
+                                    画像表示2
+                                </button>
+                            </td>
+                            <td>@record.Similarity?.ToString("0.000")</td>
+                            <td>@record.ProblemId</td>
+                            <td>@record.BookTitle</td>
+                            <td>@record.ImageNum</td>
+                            <td>@record.Kind</td>
+                            <td class="content-cell">@record.Content</td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+            
+        }
+        else
+        {
+            <p class="muted-message">左の検索結果から「類似検索」を押すと、ここに類似レコードを表示します。</p>
+        }
+    }
+    </section>
+
+        <aside class="viewer-column">
+            <div class="iiif-viewer-pane">
+                <h2>IIIF ビューワ</h2>
+                <div class="iiif-viewer-list">
+                    <div id="tify-wrapper" class="iiif-viewer"></div>
+                    <button class="small-button"
+                            type="button"
+                            @onclick="ToggleViewer2">
+                        @(IsViewer2Visible ? "ビューワ2を非表示" : "ビューワ2を表示")
+                    </button>
+                    @if (IsViewer2Visible)
+                    {
+                        <div id="tify-wrapper2" class="iiif-viewer"></div>
+                    }
+                </div>
+            </div>
+        </aside>
+    </div>
+}
+
+@code {
+    private const string FixedManifestUrl = "https://iiif.io/api/cookbook/recipe/0009-book-1/manifest.json";
+
+    private IJSObjectReference? TifyViewerModule { get; set; }
+
+    private bool ShouldInitializeTifyViewer { get; set; }
+
+    [SupplyParameterFromQuery(Name = "bookId")]
+    private int? BookId { get; set; }
+
+    private string Query { get; set; } = string.Empty;
+
+    private bool IsSearching { get; set; }
+
+    private bool IsSearchingSimilar { get; set; }
+
+    private bool HasSearched { get; set; }
+
+    private bool HasSearchedSimilar { get; set; }
+
+    private string? ErrorMessage { get; set; }
+
+    private int? SelectedProblemId { get; set; }
+
+    private ProblemRecord? SelectedRecord { get; set; }
+
+    private IReadOnlyList<ProblemRecord> Records { get; set; } = [];
+
+    private IReadOnlyList<ProblemRecord> SimilarRecords { get; set; } = [];
+
+    private ViewMode CurrentViewMode { get; set; } = ViewMode.SearchResults;
+
+    private enum ViewMode
+    {
+        SearchResults,
+        SimilarResults
+    }
+
+    private bool IsViewer2Visible { get; set; } = false;
+
+    private string? PendingViewer2ManifestUrl { get; set; }
+
+    private int? PendingViewer2PageNumber { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await SearchAsync();
+    }
+
+    private async Task SearchAsync()
+    {
+        IsSearching = true;
+        HasSearched = true;
+        ErrorMessage = null;
+        SelectedProblemId = null;
+        SelectedRecord = null;
+        SimilarRecords = [];
+        HasSearchedSimilar = false;
+        CurrentViewMode = ViewMode.SearchResults;
+
+        try
+        {
+            Records = await SearchService.SearchAsync(Query, BookId);
+            ShouldInitializeTifyViewer = Records.Count > 0;
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"検索中にエラーが発生しました: {ex.Message}";
+            Records = [];
+            ShouldInitializeTifyViewer = false;
+        }
+        finally
+        {
+            IsSearching = false;
+        }
+    }
+    
+    private async Task ShowImage1(ProblemRecord record)
+    {
+        if (record == null || string.IsNullOrWhiteSpace(record.IIIFmanifest))
+        {
+            return;
+        }
+        
+        if (TifyViewerModule is null)
+        {
+            return;
+        }
+        
+        await TifyViewerModule.InvokeVoidAsync(
+            "initializeTifyViewer",
+            "#tify-wrapper",
+            record.IIIFmanifest,
+            record.ImageNum ?? 1);
+    }
+    
+    private async Task ShowImage2(ProblemRecord record)
+    {
+        if (record == null || string.IsNullOrWhiteSpace(record.IIIFmanifest))
+        {
+            return;
+        }
+        if (TifyViewerModule is null)
+        {
+            return;
+        }
+
+        var manifestUrl = record.IIIFmanifest;
+        var pageNumber = record.ImageNum ?? 1;
+
+        if (!IsViewer2Visible)
+        {
+            PendingViewer2ManifestUrl = manifestUrl;
+            PendingViewer2PageNumber = pageNumber;
+            IsViewer2Visible = true;
+            return;
+        }
+    
+        await TifyViewerModule.InvokeVoidAsync(
+            "initializeTifyViewer",
+            "#tify-wrapper2",
+            manifestUrl,
+            pageNumber);
+    }
+    
+    private void ToggleViewer2()
+    {
+        IsViewer2Visible = !IsViewer2Visible;
+    }
+
+    private async Task SearchSimilarAsync(ProblemRecord record)
+    {
+        if (string.IsNullOrWhiteSpace(record.NormalizedContent))
+        {
+            ErrorMessage = "NormalizedContent が空のため、類似検索できません。";
+            return;
+        }
+        
+        BookId = null;
+        NavigationManager.NavigateTo("/problem-search", replace: true);
+
+        IsSearchingSimilar = true;
+        HasSearchedSimilar = true;
+        ErrorMessage = null;
+        SelectedProblemId = record.ProblemId;
+        SelectedRecord = record;
+        SimilarRecords = [];
+        CurrentViewMode = ViewMode.SimilarResults;
+
+        try
+        {
+            SimilarRecords = await SearchService.SearchSimilarAsync(
+                sourceProblemId: record.ProblemId,
+                normalizedContent: record.NormalizedContent,
+                minimumSimilarity: 0.2,
+                limit: 100);
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"類似検索中にエラーが発生しました: {ex.Message}";
+            SimilarRecords = [];
+        }
+        finally
+        {
+            IsSearchingSimilar = false;
+        }
+    }
+
+    private IReadOnlyList<ProblemRecord> NeighborhoodRecords { get; set; } = [];
+    private async Task SearchNeighborhoodAsync(ProblemRecord record)
+    {
+        if (string.IsNullOrWhiteSpace(record.BookTitle))
+        {
+            ErrorMessage = "BookTitle が空のため、周辺検索できません。";
+            return;
+        }
+        IsSearchingSimilar = true;
+        SimilarRecords = [];
+        NeighborhoodRecords = [];
+        ErrorMessage = null;
+        CurrentViewMode = ViewMode.SimilarResults;
+        try
+        {
+            NeighborhoodRecords = await SearchService.SearchNeighborhoodAsync(
+                bookTitle: record.BookTitle ?? "",
+                imageNum: record.ImageNum ?? 1,
+                limit: 100);
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"周辺検索中にエラーが発生しました: {ex.Message}";
+            NeighborhoodRecords = [];
+        }
+        finally
+        {
+            IsSearchingSimilar = false;
+        }
+        
+    }
+
+    private async Task OnKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            await SearchAsync();
+        }
+    }
+
+    private async Task ClearBookFilterAsync()
+    {
+        BookId = null;
+        NavigationManager.NavigateTo("/problem-search", replace: true);
+        await SearchAsync();
+    }
+
+    private readonly record struct DiffToken(
+        string Surface,
+        string Key,
+        string Kind,
+        int Start,
+        int End);
+
+    private static readonly Regex FuriganaRegex = new("（([^（）]+)）", RegexOptions.Compiled);
+    private static readonly Regex SymbolRegex = new(@"[\[\]（）┃・▲]", RegexOptions.Compiled);
+    private static readonly Regex SpaceRegex = new(@"[\s　]", RegexOptions.Compiled);
+
+    private MarkupString RenderHighlightedSimilarContent(ProblemRecord record)
+    {
+        if (SelectedRecord is null)
+        {
+            return new MarkupString(HtmlEncoder.Default.Encode(record.Content ?? string.Empty));
+        }
+
+        var baseText = SelectedRecord.Content ?? string.Empty;
+        var similarText = record.Content ?? string.Empty;
+
+        if (string.IsNullOrEmpty(baseText) || string.IsNullOrEmpty(similarText))
+        {
+            return new MarkupString(HtmlEncoder.Default.Encode(similarText));
+        }
+
+        var baseTokens = GenerateTokens(baseText);
+        var similarTokens = GenerateTokens(similarText);
+        var alignment = NeedlemanWunsch(baseTokens, similarTokens);
+
+        var html = new System.Text.StringBuilder();
+
+        foreach (var (baseToken, similarToken) in alignment)
+        {
+            if (similarToken is null)
+            {
+                continue;
+            }
+
+            var encoded = HtmlEncoder.Default.Encode(similarToken.Value.Surface);
+            var cssClass = GetDiffCssClass(baseToken, similarToken.Value);
+
+            if (cssClass is null)
+            {
+                html.Append(encoded);
+            }
+            else
+            {
+                html.Append("<span class=\"")
+                    .Append(cssClass)
+                    .Append("\" title=\"")
+                    .Append(GetDiffTitle(baseToken, similarToken.Value))
+                    .Append("\">")
+                    .Append(encoded)
+                    .Append("</span>");
+            }
+        }
+
+        return new MarkupString(html.ToString());
+    }
+
+    private static string? GetDiffCssClass(DiffToken? baseToken, DiffToken similarToken)
+    {
+        if (baseToken is null)
+        {
+            return similarToken.Kind is "space" or "symbol" or "punct"
+                ? "diff-token diff-gap-minor"
+                : "diff-token diff-insert";
+        }
+
+        var cost = SubstitutionCost(baseToken.Value, similarToken);
+
+        if (cost == 0.0)
+        {
+            return null;
+        }
+
+        if (cost <= 0.1)
+        {
+            return "diff-token diff-kind";
+        }
+
+        if (cost <= 0.2)
+        {
+            return "diff-token diff-furigana";
+        }
+
+        if (cost <= 0.3)
+        {
+            return "diff-token diff-gap-minor";
+        }
+
+        if (cost <= 0.5)
+        {
+            return "diff-token diff-soft";
+        }
+
+        return "diff-token diff-replace";
+    }
+
+    private static string GetDiffTitle(DiffToken? baseToken, DiffToken similarToken)
+    {
+        if (baseToken is null)
+        {
+            return "基準レコードにはない文字";
+        }
+
+        return $"基準: {baseToken.Value.Surface}";
+    }
+
+    private static List<DiffToken> GenerateTokens(string text)
+    {
+        var tokens = new List<DiffToken>(text.Length);
+        var furiganaMatches = FuriganaRegex.Matches(text);
+        var symbolMatches = SymbolRegex.Matches(text);
+        var spaceMatches = SpaceRegex.Matches(text);
+
+        for (var i = 0; i < text.Length; i++)
+        {
+            var surface = text[i].ToString();
+            var kind = "text";
+
+            if (IsInsideAnyMatch(i, symbolMatches))
+            {
+                kind = "symbol";
+            }
+
+            if (IsInsideAnyMatch(i, spaceMatches))
+            {
+                kind = "space";
+            }
+
+            if (IsInsideAnyMatch(i, furiganaMatches))
+            {
+                kind = "furigana";
+            }
+
+            tokens.Add(new DiffToken(
+                Surface: surface,
+                Key: surface,
+                Kind: kind,
+                Start: i,
+                End: i + 1));
+        }
+
+        return tokens;
+    }
+
+    private static bool IsInsideAnyMatch(int index, MatchCollection matches)
+    {
+        foreach (Match match in matches)
+        {
+            if (match.Index <= index && index < match.Index + match.Length)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static double SubstitutionCost(DiffToken a, DiffToken b)
+    {
+        if (a.Key == b.Key && a.Kind == b.Kind)
+        {
+            return 0.0;
+        }
+
+        if (a.Key == b.Key)
+        {
+            return 0.1;
+        }
+
+        if (a.Kind == "furigana" && b.Kind == "furigana")
+        {
+            return 0.2;
+        }
+
+        if (a.Kind is "space" or "symbol" || b.Kind is "space" or "symbol")
+        {
+            return 0.3;
+        }
+
+        if (a.Kind == "furigana" || b.Kind == "furigana")
+        {
+            return 0.5;
+        }
+
+        return 1.0;
+    }
+
+    private static double GapCost(DiffToken token)
+    {
+        if (token.Kind == "furigana")
+        {
+            return 0.2;
+        }
+
+        if (token.Kind is "space" or "punct" or "symbol")
+        {
+            return 0.3;
+        }
+
+        return 1.0;
+    }
+
+    private static List<(DiffToken? BaseToken, DiffToken? SimilarToken)> NeedlemanWunsch(
+        IReadOnlyList<DiffToken> baseSeq,
+        IReadOnlyList<DiffToken> similarSeq)
+    {
+        var n = baseSeq.Count;
+        var m = similarSeq.Count;
+
+        var dp = new double[n + 1, m + 1];
+        var back = new string?[n + 1, m + 1];
+
+        for (var i = 1; i <= n; i++)
+        {
+            dp[i, 0] = dp[i - 1, 0] + GapCost(baseSeq[i - 1]);
+            back[i, 0] = "up";
+        }
+
+        for (var j = 1; j <= m; j++)
+        {
+            dp[0, j] = dp[0, j - 1] + GapCost(similarSeq[j - 1]);
+            back[0, j] = "left";
+        }
+
+        for (var i = 1; i <= n; i++)
+        {
+            for (var j = 1; j <= m; j++)
+            {
+                var a = baseSeq[i - 1];
+                var b = similarSeq[j - 1];
+
+                var costDiag = dp[i - 1, j - 1] + SubstitutionCost(a, b);
+                var costUp = dp[i - 1, j] + GapCost(a);
+                var costLeft = dp[i, j - 1] + GapCost(b);
+
+                var best = Math.Min(costDiag, Math.Min(costUp, costLeft));
+                dp[i, j] = best;
+
+                if (best == costDiag)
+                {
+                    back[i, j] = "diag";
+                }
+                else if (best == costUp)
+                {
+                    back[i, j] = "up";
+                }
+                else
+                {
+                    back[i, j] = "left";
+                }
+            }
+        }
+
+        var alignment = new List<(DiffToken? BaseToken, DiffToken? SimilarToken)>();
+        var row = n;
+        var col = m;
+
+        while (row > 0 || col > 0)
+        {
+            var move = back[row, col];
+
+            if (move == "diag")
+            {
+                alignment.Add((baseSeq[row - 1], similarSeq[col - 1]));
+                row--;
+                col--;
+            }
+            else if (move == "up")
+            {
+                alignment.Add((baseSeq[row - 1], null));
+                row--;
+            }
+            else if (move == "left")
+            {
+                alignment.Add((null, similarSeq[col - 1]));
+                col--;
+            }
+            else
+            {
+                throw new InvalidOperationException($"Unexpected traceback state at row={row}, col={col}");
+            }
+        }
+
+        alignment.Reverse();
+        return alignment;
+    }
+    
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            TifyViewerModule = await JS.InvokeAsync<IJSObjectReference>(
+                "import",
+                "/js/tifyViewer.js");
+        }
+        
+        if (TifyViewerModule is not null &&
+            IsViewer2Visible &&
+            !string.IsNullOrWhiteSpace(PendingViewer2ManifestUrl))
+        {
+            var manifestUrl = PendingViewer2ManifestUrl;
+            var pageNumber = PendingViewer2PageNumber ?? 1;
+
+            PendingViewer2ManifestUrl = null;
+            PendingViewer2PageNumber = null;
+
+            await TifyViewerModule.InvokeVoidAsync(
+                "initializeTifyViewer",
+                "#tify-wrapper2",
+                manifestUrl,
+                pageNumber);
+        }
+    }
+}

@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "dgSpecHash": "HtE4DVRnvgU=",
+  "success": true,
+  "projectFilePath": "C:\\Users\\Cloud\\RiderProjects\\JinkokiView\\JinkokiView\\JinkokiView.csproj",
+  "expectedPackageFiles": [
+    "C:\\Users\\Cloud\\.nuget\\packages\\microsoft.aspnetcore.app.internal.assets\\10.0.7\\microsoft.aspnetcore.app.internal.assets.10.0.7.nupkg.sha512",
+    "C:\\Users\\Cloud\\.nuget\\packages\\npgsql\\9.0.3\\npgsql.9.0.3.nupkg.sha512"
+  ],
+  "logs": []
+}

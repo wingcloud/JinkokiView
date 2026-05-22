@@ -1,0 +1,295 @@
+﻿@page "/book-list"
+@rendermode InteractiveServer
+@using JinkokiView.Services
+@inject BookListService BookListService
+@inject IJSRuntime JS
+
+<PageTitle>Books 一覧</PageTitle>
+
+<h1>Books 一覧</h1>
+
+<div class="search-area">
+    <input class="search-input"
+           placeholder="記号・略称・外題・内題・刊数・冊数・特記などを検索"
+           @bind="Query"
+           @bind:event="oninput"
+           @onkeydown="OnKeyDown" />
+
+    <button class="search-button"
+            @onclick="SearchAsync"
+            disabled="@IsSearching">
+        @(IsSearching ? "検索中..." : "検索")
+    </button>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(ErrorMessage))
+{
+    <div class="error-message">
+        @ErrorMessage
+    </div>
+}
+
+@if (Records.Count == 0 && HasSearched && string.IsNullOrWhiteSpace(ErrorMessage))
+{
+    <p>該当する書籍はありません。</p>
+}
+else if (Records.Count > 0)
+{
+    <p>@Records.Count 件表示しています。</p>
+
+    <div class="@(IsViewerAreaVisible ? "work-layout" : null)">
+        <section class="@(IsViewerAreaVisible ? "results-column" : null)">
+            <div class="table-wrapper">
+                <table class="problem-table">
+                    <thead>
+                    <tr>
+                        <th>操作</th>
+                        <th>BookID</th>
+                        <th>記号</th>
+                        <th>略称</th>
+                        <th>Filename</th>
+                        <th>外題</th>
+                        <th>内題</th>
+                        <th>刊数</th>
+                        <th>冊数</th>
+                        <th>IIIFManifest</th>
+                        <th>特記</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    @foreach (var record in Records)
+                    {
+                        <tr>
+                            <td>
+                                @if (record.HasProblemTitles)
+                                {
+                                    <a class="small-button"
+                                       href="@GetProblemTitlesUrl(record)">
+                                        ProblemTitles
+                                    </a>
+                                }
+
+                                @if (record.HasProblemTitles && record.HasProblems)
+                                {
+                                    <br />
+                                }
+
+                                @if (record.HasProblems)
+                                {
+                                    <a class="small-button"
+                                       href="@GetProblemsUrl(record)">
+                                        Problems
+                                    </a>
+                                }
+
+                                @if (!string.IsNullOrWhiteSpace(record.IIIFManifest))
+                                {
+                                    @if (record.HasProblemTitles || record.HasProblems)
+                                    {
+                                        <br />
+                                    }
+
+                                    <button class="small-button"
+                                            type="button"
+                                            @onclick="() => ShowImage1Async(record)">
+                                        画像表示1
+                                    </button>
+                                    <br />
+                                    <button class="small-button"
+                                            type="button"
+                                            @onclick="() => ShowImage2Async(record)">
+                                        画像表示2
+                                    </button>
+                                }
+                            </td>
+                            <td>@record.BookId</td>
+                            <td>@record.Kigou</td>
+                            <td>@record.Ryakusho</td>
+                            <td>@record.Filename</td>
+                            <td>@record.Gedai</td>
+                            <td>@record.Naidai</td>
+                            <td>@record.Kansu</td>
+                            <td>@record.Sassu</td>
+                            <td class="content-cell">
+                                @if (!string.IsNullOrWhiteSpace(record.IIIFManifest))
+                                {
+                                    <a href="@record.IIIFManifest" target="_blank" rel="noopener noreferrer">
+                                        Manifest
+                                    </a>
+                                }
+                            </td>
+                            <td class="content-cell">@record.Tokki</td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        @if (IsViewerAreaVisible)
+        {
+            <aside class="viewer-column">
+                <div class="iiif-viewer-pane">
+                    <h2>IIIF ビューワ</h2>
+
+                    <button class="small-button"
+                            type="button"
+                            @onclick="CloseViewerArea">
+                        ビューワを閉じる
+                    </button>
+                    
+                    <div class="iiif-viewer-list">
+                        <div id="book-list-tify-wrapper" class="iiif-viewer"></div>
+                        @if (IsViewer2Visible)
+                        {
+                            <button class="small-button"
+                                    type="button"
+                                    @onclick="CloseViewer2Area">
+                                ビューワ2を非表示
+                            </button>
+                            <div id="book-list-tify-wrapper2" class="iiif-viewer"></div>
+                        }
+                    </div>
+                </div>
+            </aside>
+        }
+    </div>
+}
+
+@code {
+    private string Query { get; set; } = string.Empty;
+
+    private bool IsSearching { get; set; }
+
+    private bool HasSearched { get; set; }
+
+    private string? ErrorMessage { get; set; }
+
+    private IReadOnlyList<BookRecord> Records { get; set; } = [];
+
+    private IJSObjectReference? TifyViewerModule { get; set; }
+
+    private bool IsViewerAreaVisible { get; set; }
+
+    private bool IsViewer2Visible { get; set; }
+
+    private string? PendingViewerSelector { get; set; }
+
+    private string? PendingManifestUrl { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await SearchAsync();
+    }
+
+    private async Task SearchAsync()
+    {
+        IsSearching = true;
+        HasSearched = true;
+        ErrorMessage = null;
+
+        try
+        {
+            Records = await BookListService.SearchAsync(Query);
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Books 一覧の取得中にエラーが発生しました: {ex.Message}";
+            Records = [];
+        }
+        finally
+        {
+            IsSearching = false;
+        }
+    }
+
+    private async Task OnKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            await SearchAsync();
+        }
+    }
+
+    private static string GetProblemTitlesUrl(BookRecord record)
+    {
+        return $"/problemtitle-search?bookId={record.BookId}";
+    }
+
+    private static string GetProblemsUrl(BookRecord record)
+    {
+        return $"/problem-search?bookId={record.BookId}";
+    }
+
+    private Task ShowImage1Async(BookRecord record)
+    {
+        if (string.IsNullOrWhiteSpace(record.IIIFManifest))
+        {
+            return Task.CompletedTask;
+        }
+
+        IsViewerAreaVisible = true;
+        PendingViewerSelector = "#book-list-tify-wrapper";
+        PendingManifestUrl = record.IIIFManifest;
+
+        return Task.CompletedTask;
+    }
+
+    private Task ShowImage2Async(BookRecord record)
+    {
+        if (string.IsNullOrWhiteSpace(record.IIIFManifest))
+        {
+            return Task.CompletedTask;
+        }
+
+        IsViewerAreaVisible = true;
+        IsViewer2Visible = true;
+        PendingViewerSelector = "#book-list-tify-wrapper2";
+        PendingManifestUrl = record.IIIFManifest;
+
+        return Task.CompletedTask;
+    }
+
+    private void CloseViewerArea()
+    {
+        IsViewerAreaVisible = false;
+        IsViewer2Visible = false;
+        PendingViewerSelector = null;
+        PendingManifestUrl = null;
+    }
+    
+    private void CloseViewer2Area()
+    {
+        IsViewer2Visible = false;
+        PendingViewerSelector = null;
+        PendingManifestUrl = null;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            TifyViewerModule = await JS.InvokeAsync<IJSObjectReference>(
+                "import",
+                "/js/tifyViewer.js");
+        }
+
+        if (TifyViewerModule is not null &&
+            IsViewerAreaVisible &&
+            !string.IsNullOrWhiteSpace(PendingViewerSelector) &&
+            !string.IsNullOrWhiteSpace(PendingManifestUrl))
+        {
+            var viewerSelector = PendingViewerSelector;
+            var manifestUrl = PendingManifestUrl;
+
+            PendingViewerSelector = null;
+            PendingManifestUrl = null;
+
+            await TifyViewerModule.InvokeVoidAsync(
+                "initializeTifyViewer",
+                viewerSelector,
+                manifestUrl,
+                1);
+        }
+    }
+}

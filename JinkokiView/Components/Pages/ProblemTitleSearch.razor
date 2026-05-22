@@ -1,0 +1,356 @@
+﻿@page "/problemtitle-search"
+@rendermode InteractiveServer
+@using JinkokiView.Services
+@inject ProblemTitleSearchService SearchService
+@inject NavigationManager NavigationManager
+@inject IJSRuntime JS
+
+<PageTitle>ProblemTitles 検索</PageTitle>
+
+<h1>ProblemTitles 検索</h1>
+
+<div class="search-area">
+    <input class="search-input"
+           placeholder="統一問題名・問題名・巻名・書籍略称などを検索"
+           @bind="Query"
+           @bind:event="oninput"
+           @onkeydown="OnKeyDown" />
+
+    <button class="search-button"
+            @onclick="SearchAsync"
+            disabled="@IsSearching">
+        @(IsSearching ? "検索中..." : "検索")
+    </button>
+</div>
+
+@if (BookId.HasValue)
+{
+    <div class="filter-message">
+        BookID: @BookId.Value で絞り込み中です。
+        <button class="small-button"
+                type="button"
+                @onclick="ClearBookFilterAsync"
+                disabled="@IsSearching">
+            絞り込み解除
+        </button>
+    </div>
+}
+
+@if (!string.IsNullOrWhiteSpace(ErrorMessage))
+{
+    <div class="error-message">
+        @ErrorMessage
+    </div>
+}
+
+@if (Records.Count == 0 && HasSearched && string.IsNullOrWhiteSpace(ErrorMessage))
+{
+    <p>該当する問題タイトルはありません。</p>
+}
+else if (Records.Count > 0)
+{
+    <p>@Records.Count 件表示しています。</p>
+
+    <div class="@(IsViewerAreaVisible ? "work-layout" : null)">
+        <section class="@(IsViewerAreaVisible ? "results-column" : null)">
+            <div class="table-wrapper">
+                <table class="problem-table problem-title-table">
+                        <colgroup>
+                            <col class="col-id" />
+                            <col class="col-unified-name" />
+                            <col class="col-book-id" />
+                            <col class="col-book" />
+                            <col class="col-jo-number" />
+                            <col class="col-kan-name" />
+                            <col class="col-index-title" />
+                            <col class="col-image-number" />
+                            <col class="col-problem-title" />
+                            <col class="col-image-number" />
+                            <col class="col-note" />
+                        </colgroup>
+                        <thead>
+                        <tr>
+                            <th>ProblemTitleID</th>
+                            <th>統一問題名</th>
+                            <th>BookID</th>
+                        <th>書籍</th>
+                        <th>条番号</th>
+                        <th>巻名</th>
+                        <th>目録問題名</th>
+                        <th>目録画像番号</th>
+                        <th>問題名</th>
+                        <th>問題画像番号</th>
+                        <th>注記</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    @foreach (var record in Records)
+                    {
+                        <tr>
+                            <td>@record.ProblemTitleId</td>
+                            <td>@record.UnifiedProblemName</td>
+                            <td>@record.BookId</td>
+                            <td>
+                                @record.BookRyakusho
+                                @if (!string.IsNullOrWhiteSpace(record.BookKigou))
+                                {
+                                    <span>（@record.BookKigou）</span>
+                                }
+                            </td>
+                            <td>@record.JoNumber</td>
+                            <td>@record.KanName</td>
+                            <td class="content-cell">
+                                @record.ProblemIdxTitle
+                                @if (!string.IsNullOrWhiteSpace(record.ProblemIdxTitleNoFurigana))
+                                {
+                                    <div class="muted-inline">@record.ProblemIdxTitleNoFurigana</div>
+                                }
+                            </td>
+                        <td class="image-number-cell">
+                            @record.ProblemIdxTitleImageNum
+                            @if (!string.IsNullOrWhiteSpace(record.IIIFManifest) && record.ProblemIdxTitleImageNum.HasValue)
+                            {
+                                <div class="image-button-group">
+                                    <button class="small-button"
+                                            type="button"
+                                            @onclick="() => ShowIndexImage1Async(record)">
+                                        画像1
+                                    </button>
+                                    <br />
+                                    <button class="small-button"
+                                            type="button"
+                                            @onclick="() => ShowIndexImage2Async(record)">
+                                        画像2
+                                    </button>
+                                </div>
+                            }
+                        </td>
+                        <td class="content-cell">
+                            @record.ProblemTitle
+                            @if (!string.IsNullOrWhiteSpace(record.ProblemTitleNoFurigana))
+                            {
+                                <div class="muted-inline">@record.ProblemTitleNoFurigana</div>
+                            }
+                        </td>
+                        <td class="image-number-cell">
+                            @record.ProblemTitleImageNum
+                            @if (!string.IsNullOrWhiteSpace(record.IIIFManifest) && record.ProblemTitleImageNum.HasValue)
+                            {
+                                <div class="image-button-group">
+                                    <button class="small-button"
+                                            type="button"
+                                            @onclick="() => ShowProblemImage1Async(record)">
+                                        画像1
+                                    </button>
+                                    <br />
+                                    <button class="small-button"
+                                            type="button"
+                                            @onclick="() => ShowProblemImage2Async(record)">
+                                        画像2
+                                    </button>
+                                </div>
+                            }
+                        </td>
+                            <td class="content-cell">@record.Chuki</td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        @if (IsViewerAreaVisible)
+        {
+            <aside class="viewer-column">
+                <div class="iiif-viewer-pane">
+                    <h2>IIIF ビューワ</h2>
+
+                    <button class="small-button"
+                            type="button"
+                            @onclick="CloseViewerArea">
+                        ビューワを閉じる
+                    </button>
+
+                    <div class="iiif-viewer-list">
+                        <div id="problem-title-tify-wrapper" class="iiif-viewer"></div>
+                        @if (IsViewer2Visible)
+                        {
+                            <button class="small-button"
+                                    type="button"
+                                    @onclick="CloseViewer2Area">
+                                ビューワ2を非表示
+                            </button>
+                            <div id="problem-title-tify-wrapper2" class="iiif-viewer"></div>
+                        }
+                    </div>
+                </div>
+            </aside>
+        }
+    </div>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "bookId")]
+    private int? BookId { get; set; }
+    
+    private string Query { get; set; } = string.Empty;
+
+    private bool IsSearching { get; set; }
+
+    private bool HasSearched { get; set; }
+
+    private string? ErrorMessage { get; set; }
+
+    private IReadOnlyList<ProblemTitleRecord> Records { get; set; } = [];
+
+    private IJSObjectReference? TifyViewerModule { get; set; }
+
+    private bool IsViewerAreaVisible { get; set; }
+
+    private bool IsViewer2Visible { get; set; }
+
+    private string? PendingViewerSelector { get; set; }
+
+    private string? PendingManifestUrl { get; set; }
+
+    private int? PendingPageNumber { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await SearchAsync();
+    }
+
+    private async Task SearchAsync()
+    {
+        IsSearching = true;
+        HasSearched = true;
+        ErrorMessage = null;
+
+        try
+        {
+            Records = await SearchService.SearchAsync(Query, BookId);
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"ProblemTitles 検索中にエラーが発生しました: {ex.Message}";
+            Records = [];
+        }
+        finally
+        {
+            IsSearching = false;
+        }
+    }
+
+    private async Task OnKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            await SearchAsync();
+        }
+    }
+
+    private async Task ClearBookFilterAsync()
+    {
+        BookId = null;
+        NavigationManager.NavigateTo("/problemtitle-search", replace: true);
+        await SearchAsync();
+    }
+
+    private Task ShowIndexImage1Async(ProblemTitleRecord record)
+    {
+        return ShowImage1Async(record, record.ProblemIdxTitleImageNum);
+    }
+
+    private Task ShowIndexImage2Async(ProblemTitleRecord record)
+    {
+        return ShowImage2Async(record, record.ProblemIdxTitleImageNum);
+    }
+
+    private Task ShowProblemImage1Async(ProblemTitleRecord record)
+    {
+        return ShowImage1Async(record, record.ProblemTitleImageNum);
+    }
+
+    private Task ShowProblemImage2Async(ProblemTitleRecord record)
+    {
+        return ShowImage2Async(record, record.ProblemTitleImageNum);
+    }
+
+    private Task ShowImage1Async(ProblemTitleRecord record, int? pageNumber)
+    {
+        if (string.IsNullOrWhiteSpace(record.IIIFManifest) || !pageNumber.HasValue)
+        {
+            return Task.CompletedTask;
+        }
+
+        IsViewerAreaVisible = true;
+        PendingViewerSelector = "#problem-title-tify-wrapper";
+        PendingManifestUrl = record.IIIFManifest;
+        PendingPageNumber = pageNumber.Value;
+
+        return Task.CompletedTask;
+    }
+
+    private Task ShowImage2Async(ProblemTitleRecord record, int? pageNumber)
+    {
+        if (string.IsNullOrWhiteSpace(record.IIIFManifest) || !pageNumber.HasValue)
+        {
+            return Task.CompletedTask;
+        }
+
+        IsViewerAreaVisible = true;
+        IsViewer2Visible = true;
+        PendingViewerSelector = "#problem-title-tify-wrapper2";
+        PendingManifestUrl = record.IIIFManifest;
+        PendingPageNumber = pageNumber.Value;
+
+        return Task.CompletedTask;
+    }
+
+    private void CloseViewerArea()
+    {
+        IsViewerAreaVisible = false;
+        IsViewer2Visible = false;
+        PendingViewerSelector = null;
+        PendingManifestUrl = null;
+        PendingPageNumber = null;
+    }
+    
+    private void CloseViewer2Area()
+    {
+        IsViewer2Visible = false;
+        PendingViewerSelector = null;
+        PendingManifestUrl = null;
+        PendingPageNumber = null;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            TifyViewerModule = await JS.InvokeAsync<IJSObjectReference>(
+                "import",
+                "/js/tifyViewer.js");
+        }
+
+        if (TifyViewerModule is not null &&
+            IsViewerAreaVisible &&
+            !string.IsNullOrWhiteSpace(PendingViewerSelector) &&
+            !string.IsNullOrWhiteSpace(PendingManifestUrl))
+        {
+            var viewerSelector = PendingViewerSelector;
+            var manifestUrl = PendingManifestUrl;
+            var pageNumber = PendingPageNumber ?? 1;
+
+            PendingViewerSelector = null;
+            PendingManifestUrl = null;
+            PendingPageNumber = null;
+
+            await TifyViewerModule.InvokeVoidAsync(
+                "initializeTifyViewer",
+                viewerSelector,
+                manifestUrl,
+                pageNumber);
+        }
+    }
+}
