@@ -52,7 +52,6 @@ else if (Records.Count > 0)
                         <th>内題</th>
                         <th>刊数</th>
                         <th>冊数</th>
-                        <th>IIIFManifest</th>
                         <th>特記</th>
                     </tr>
                     </thead>
@@ -110,14 +109,6 @@ else if (Records.Count > 0)
                             <td>@record.Naidai</td>
                             <td>@record.Kansu</td>
                             <td>@record.Sassu</td>
-                            <td class="content-cell">
-                                @if (!string.IsNullOrWhiteSpace(record.IIIFManifest))
-                                {
-                                    <a href="@record.IIIFManifest" target="_blank" rel="noopener noreferrer">
-                                        Manifest
-                                    </a>
-                                }
-                            </td>
                             <td class="content-cell">@record.Tokki</td>
                         </tr>
                     }

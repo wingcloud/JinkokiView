@@ -66,8 +66,8 @@ else if (Records.Count > 0)
         </button>
     </div>
 
-    <div class="work-layout">
-        <section class="results-column">
+    <div class="@(IsViewerAreaVisible ? "work-layout" : null)">
+        <section class="@(IsViewerAreaVisible ? "results-column" : null)">
     @if (CurrentViewMode == ViewMode.SearchResults)
     {
         <h2>検索結果</h2>
@@ -329,32 +329,38 @@ else if (Records.Count > 0)
     }
     </section>
 
-        <aside class="viewer-column">
-            <div class="iiif-viewer-pane">
-                <h2>IIIF ビューワ</h2>
-                <div class="iiif-viewer-list">
-                    <div id="tify-wrapper" class="iiif-viewer"></div>
+        @if (IsViewerAreaVisible)
+        {
+            <aside class="viewer-column">
+                <div class="iiif-viewer-pane">
+                    <h2>IIIF ビューワ</h2>
+
                     <button class="small-button"
                             type="button"
-                            @onclick="ToggleViewer2">
-                        @(IsViewer2Visible ? "ビューワ2を非表示" : "ビューワ2を表示")
+                            @onclick="CloseViewerArea">
+                        ビューワを閉じる
                     </button>
-                    @if (IsViewer2Visible)
-                    {
-                        <div id="tify-wrapper2" class="iiif-viewer"></div>
-                    }
+
+                    <div class="iiif-viewer-list">
+                        <div id="tify-wrapper" class="iiif-viewer"></div>
+                        @if (IsViewer2Visible)
+                        {
+                            <button class="small-button"
+                                    type="button"
+                                    @onclick="CloseViewer2Area">
+                                ビューワ2を非表示
+                            </button>
+                            <div id="tify-wrapper2" class="iiif-viewer"></div>
+                        }
+                    </div>
                 </div>
-            </div>
-        </aside>
+            </aside>
+        }
     </div>
 }
 
 @code {
-    private const string FixedManifestUrl = "https://iiif.io/api/cookbook/recipe/0009-book-1/manifest.json";
-
     private IJSObjectReference? TifyViewerModule { get; set; }
-
-    private bool ShouldInitializeTifyViewer { get; set; }
 
     [SupplyParameterFromQuery(Name = "bookId")]
     private int? BookId { get; set; }
@@ -387,11 +393,17 @@ else if (Records.Count > 0)
         SimilarResults
     }
 
-    private bool IsViewer2Visible { get; set; } = false;
+    private IReadOnlyList<ProblemRecord> NeighborhoodRecords { get; set; } = [];
 
-    private string? PendingViewer2ManifestUrl { get; set; }
+    private bool IsViewerAreaVisible { get; set; }
 
-    private int? PendingViewer2PageNumber { get; set; }
+    private bool IsViewer2Visible { get; set; }
+
+    private string? PendingViewerSelector { get; set; }
+
+    private string? PendingManifestUrl { get; set; }
+
+    private int? PendingPageNumber { get; set; }
 
     protected override async Task OnInitializedAsync()
     {
@@ -412,13 +424,11 @@ else if (Records.Count > 0)
         try
         {
             Records = await SearchService.SearchAsync(Query, BookId);
-            ShouldInitializeTifyViewer = Records.Count > 0;
         }
         catch (Exception ex)
         {
             ErrorMessage = $"検索中にエラーが発生しました: {ex.Message}";
             Records = [];
-            ShouldInitializeTifyViewer = false;
         }
         finally
         {
@@ -426,57 +436,52 @@ else if (Records.Count > 0)
         }
     }
     
-    private async Task ShowImage1(ProblemRecord record)
+    private Task ShowImage1(ProblemRecord record)
     {
-        if (record == null || string.IsNullOrWhiteSpace(record.IIIFmanifest))
+        if (string.IsNullOrWhiteSpace(record.IIIFmanifest))
         {
-            return;
-        }
-        
-        if (TifyViewerModule is null)
-        {
-            return;
-        }
-        
-        await TifyViewerModule.InvokeVoidAsync(
-            "initializeTifyViewer",
-            "#tify-wrapper",
-            record.IIIFmanifest,
-            record.ImageNum ?? 1);
-    }
-    
-    private async Task ShowImage2(ProblemRecord record)
-    {
-        if (record == null || string.IsNullOrWhiteSpace(record.IIIFmanifest))
-        {
-            return;
-        }
-        if (TifyViewerModule is null)
-        {
-            return;
+            return Task.CompletedTask;
         }
 
-        var manifestUrl = record.IIIFmanifest;
-        var pageNumber = record.ImageNum ?? 1;
+        IsViewerAreaVisible = true;
+        PendingViewerSelector = "#tify-wrapper";
+        PendingManifestUrl = record.IIIFmanifest;
+        PendingPageNumber = record.ImageNum ?? 1;
 
-        if (!IsViewer2Visible)
-        {
-            PendingViewer2ManifestUrl = manifestUrl;
-            PendingViewer2PageNumber = pageNumber;
-            IsViewer2Visible = true;
-            return;
-        }
-    
-        await TifyViewerModule.InvokeVoidAsync(
-            "initializeTifyViewer",
-            "#tify-wrapper2",
-            manifestUrl,
-            pageNumber);
+        return Task.CompletedTask;
     }
     
-    private void ToggleViewer2()
+    private Task ShowImage2(ProblemRecord record)
     {
-        IsViewer2Visible = !IsViewer2Visible;
+        if (string.IsNullOrWhiteSpace(record.IIIFmanifest))
+        {
+            return Task.CompletedTask;
+        }
+
+        IsViewerAreaVisible = true;
+        IsViewer2Visible = true;
+        PendingViewerSelector = "#tify-wrapper2";
+        PendingManifestUrl = record.IIIFmanifest;
+        PendingPageNumber = record.ImageNum ?? 1;
+
+        return Task.CompletedTask;
+    }
+    
+    private void CloseViewerArea()
+    {
+        IsViewerAreaVisible = false;
+        IsViewer2Visible = false;
+        PendingViewerSelector = null;
+        PendingManifestUrl = null;
+        PendingPageNumber = null;
+    }
+
+    private void CloseViewer2Area()
+    {
+        IsViewer2Visible = false;
+        PendingViewerSelector = null;
+        PendingManifestUrl = null;
+        PendingPageNumber = null;
     }
 
     private async Task SearchSimilarAsync(ProblemRecord record)
@@ -496,6 +501,7 @@ else if (Records.Count > 0)
         SelectedProblemId = record.ProblemId;
         SelectedRecord = record;
         SimilarRecords = [];
+        NeighborhoodRecords = [];
         CurrentViewMode = ViewMode.SimilarResults;
 
         try
@@ -517,7 +523,7 @@ else if (Records.Count > 0)
         }
     }
 
-    private IReadOnlyList<ProblemRecord> NeighborhoodRecords { get; set; } = [];
+    
     private async Task SearchNeighborhoodAsync(ProblemRecord record)
     {
         if (string.IsNullOrWhiteSpace(record.BookTitle))
@@ -525,11 +531,14 @@ else if (Records.Count > 0)
             ErrorMessage = "BookTitle が空のため、周辺検索できません。";
             return;
         }
+        BookId = null;
+        NavigationManager.NavigateTo("/problem-search", replace: true);
         IsSearchingSimilar = true;
+        
         SimilarRecords = [];
         NeighborhoodRecords = [];
         ErrorMessage = null;
-        CurrentViewMode = ViewMode.SimilarResults;
+        CurrentViewMode = ViewMode.SearchResults;
         try
         {
             NeighborhoodRecords = await SearchService.SearchNeighborhoodAsync(
@@ -865,18 +874,21 @@ else if (Records.Count > 0)
         }
         
         if (TifyViewerModule is not null &&
-            IsViewer2Visible &&
-            !string.IsNullOrWhiteSpace(PendingViewer2ManifestUrl))
+            IsViewerAreaVisible &&
+            !string.IsNullOrWhiteSpace(PendingViewerSelector) &&
+            !string.IsNullOrWhiteSpace(PendingManifestUrl))
         {
-            var manifestUrl = PendingViewer2ManifestUrl;
-            var pageNumber = PendingViewer2PageNumber ?? 1;
+            var viewerSelector = PendingViewerSelector;
+            var manifestUrl = PendingManifestUrl;
+            var pageNumber = PendingPageNumber ?? 1;
 
-            PendingViewer2ManifestUrl = null;
-            PendingViewer2PageNumber = null;
+            PendingViewerSelector = null;
+            PendingManifestUrl = null;
+            PendingPageNumber = null;
 
             await TifyViewerModule.InvokeVoidAsync(
                 "initializeTifyViewer",
-                "#tify-wrapper2",
+                viewerSelector,
                 manifestUrl,
                 pageNumber);
         }
